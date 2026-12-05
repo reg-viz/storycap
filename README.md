@@ -33,6 +33,7 @@ It is primarily responsible for image generation necessary for Visual Testing su
   - [Variants composition](#variants-composition)
   - [Parallelisation across multiple computers](#parallelisation-across-multiple-computers)
 - [Tips](#tips)
+  - [Connect to an existing Chromium browser](#connect-to-an-existing-chromium-browser)
   - [Run with Docker](#run-with-docker)
   - [Full control the screenshot timing](#full-control-the-screenshot-timing)
     - [Example 1](#example-1)
@@ -443,6 +444,18 @@ For example, a run with `--shard 1/1` would be considered the default behaviour 
 Stories are distributed across shards in a round robin fashion when ordered by their ID. If a series of stories 'close together' are slower to screenshot than others, they should be distributed evenly.
 
 ## Tips
+
+### Connect to an existing Chromium browser
+
+Set `STORYCAP_BROWSER_WS_ENDPOINT` in the Storycap process environment to the complete browser-level Chrome DevTools Protocol URL, including any path and query supplied by your provider. For example, the [Cloudbrowser connection guide](https://cloudbrowser.tv/docs/connections) shows where to obtain an authenticated endpoint. Keep the address in CI secret storage without printing it or committing it.
+
+```sh
+npx storycap --parallel 1 https://storybook.example.com
+```
+
+The Storybook URL must be reachable from both the CI runner and the remote browser. Storycap creates fresh contexts and disconnects without closing the remote browser. Local Chromium launch options do not apply in this mode.
+
+Storycap uses one capture worker per connected browser. To run screenshots on separate browsers in parallel, assign a distinct endpoint and a `--shard` value to each CI job.
 
 ### Run with Docker
 

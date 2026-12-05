@@ -13,6 +13,7 @@ function showDevices(logger: Logger) {
 }
 
 async function createOptions(): Promise<MainOptions> {
+  const browserWSEndpoint = process.env.STORYCAP_BROWSER_WS_ENDPOINT;
   const setting = yargs(hideBin(process.argv))
     .locale('en')
     .wrap(120)
@@ -20,7 +21,12 @@ async function createOptions(): Promise<MainOptions> {
     .usage('usage: storycap [options] storybook_url')
     .options({
       outDir: { string: true, alias: 'o', default: '__screenshots__', description: 'Output directory.' },
-      parallel: { number: true, alias: 'p', default: 4, description: 'Number of browsers to screenshot.' },
+      parallel: {
+        number: true,
+        alias: 'p',
+        default: browserWSEndpoint ? 1 : 4,
+        description: 'Number of browsers to screenshot.',
+      },
       flat: { boolean: true, alias: 'f', default: false, description: 'Flatten output filename.' },
       include: { array: true, alias: 'i', default: [], description: 'Including stories name rule.' },
       exclude: { array: true, alias: 'e', default: [], description: 'Excluding stories name rule.' },
@@ -173,6 +179,7 @@ async function createOptions(): Promise<MainOptions> {
     chromiumChannel: chromiumChannel as ChromeChannel,
     chromiumPath,
     launchOptions: puppeteerLaunchConfig,
+    browserWSEndpoint,
     logger,
   } as MainOptions;
   return opt;
@@ -180,9 +187,9 @@ async function createOptions(): Promise<MainOptions> {
 
 async function cli() {
   const opt = await createOptions();
-  const { logger, ...rest } = opt;
+  const { logger, browserWSEndpoint, ...rest } = opt;
 
-  logger.debug('Option:', rest);
+  logger.debug('Option:', { ...rest, remoteBrowser: Boolean(browserWSEndpoint) });
 
   time(main(opt))
     .then(([numberOfCaptured, duration]) => {
