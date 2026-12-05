@@ -1,4 +1,10 @@
-import type { Browser as PuppeteerBrowser, Page, LaunchOptions, BrowserLaunchArgumentOptions } from 'puppeteer-core';
+import type {
+  Browser as PuppeteerBrowser,
+  BrowserContext,
+  Page,
+  LaunchOptions,
+  BrowserLaunchArgumentOptions,
+} from 'puppeteer-core';
 import { sleep } from '../async-utils';
 import { findChrome } from '../find-chrome';
 import { ChromiumNotFoundError } from '../errors';
@@ -35,6 +41,14 @@ export interface BaseBrowserOptions {
    *
    **/
   chromiumPath?: string;
+
+  /**
+   * Complete browser-level CDP WebSocket URL. A remote browser uses a fresh context
+   * for captures and keeps running after Storycap disconnects. Pass authenticated
+   * URLs as secrets. For an example of obtaining one, see the
+   * [Cloudbrowser connection guide](https://cloudbrowser.tv/docs/connections).
+   */
+  browserWSEndpoint?: string;
 }
 
 /**
@@ -43,7 +57,8 @@ export interface BaseBrowserOptions {
  *
  **/
 export abstract class BaseBrowser {
-  private browser!: PuppeteerBrowser;
+  private browser?: PuppeteerBrowser;
+  private remoteContext?: BrowserContext;
   private _page!: Page;
   private _executablePath = '';
   private debugInputResolver = () => {};
@@ -74,6 +89,18 @@ export abstract class BaseBrowser {
    *
    **/
   async boot() {
+    if (this.opt.browserWSEndpoint) {
+      try {
+        this.browser = await getPuppeteer().connect({ browserWSEndpoint: this.opt.browserWSEndpoint });
+        this.remoteContext = await this.browser.createIncognitoBrowserContext();
+        this._page = await this.remoteContext.newPage();
+      } catch {
+        await this.close();
+        throw new Error('Could not open a page in the remote Chromium browser. Check STORYCAP_BROWSER_WS_ENDPOINT.');
+      }
+      return this;
+    }
+
     const baseExecutablePath = this.opt.chromiumPath || this.opt.launchOptions?.executablePath;
     const { executablePath } = await findChrome({
       executablePath: baseExecutablePath,
@@ -102,10 +129,24 @@ export abstract class BaseBrowser {
    *
    **/
   async close() {
+    if (this.opt.browserWSEndpoint) {
+      const { browser, remoteContext } = this;
+      this.browser = undefined;
+      this.remoteContext = undefined;
+      try {
+        await remoteContext?.close();
+      } catch {
+        // The connection may already be closed.
+      } finally {
+        browser?.disconnect();
+      }
+      return;
+    }
+
     try {
       await this._page.close();
       await sleep(50);
-      await this.browser.close();
+      await this.browser?.close();
     } catch (e) {
       // nothing to do
     }
@@ -140,7 +181,7 @@ export abstract class BaseBrowser {
    *
    **/
   protected async waitForDebugInput() {
-    if (this.opt.launchOptions && this.opt.launchOptions.headless === false) {
+    if (!this.opt.browserWSEndpoint && this.opt.launchOptions && this.opt.launchOptions.headless === false) {
       // eslint-disable-next-line no-console
       console.log(
         'story-crawler waits for your input. Open Puppeteer devtool console and exec "nextStep()" to go to the next step.',
